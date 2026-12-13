@@ -47,7 +47,6 @@ try {
 	const app = join(pkg, 'usr/share', name);
 	mkdirSync(dirname(app), { recursive: true });
 	await Bun.$`cp -a ${folder} ${app}`;
-	await Bun.$`chmod -R u+rwX,go+rX,go-w ${pkg}`;
 
 	const fill = (text: string) => text
 		.replaceAll('@@NAME_LONG@@', product.nameLong)
@@ -78,6 +77,8 @@ try {
 	mkdirSync(join(pkg, 'usr/share/pixmaps'), { mode: 0o755 });
 	cpSync(join(folder, `${product.linuxIconName}.png`), join(pkg, `usr/share/pixmaps/${product.linuxIconName}.png`));
 	chmodSync(join(pkg, `usr/share/pixmaps/${product.linuxIconName}.png`), 0o644);
+	// After every file is in: mkdirSync's mode is masked by the umask, and dpkg-deb refuses a DEBIAN folder below 0755.
+	await Bun.$`chmod -R u+rwX,go+rX,go-w ${pkg}`;
 
 	// The files package-linux checks for the arch (executables, .node, .so), the ELF ones; each one's folder is searched
 	// for the libraries it links, as dependencies-generator.ts passes `-l<its folder>`.
@@ -92,7 +93,11 @@ try {
 	writeFileSync(join(work, 'debian/control'), `Source: ${name}\n\nPackage: ${name}\nArchitecture: any\n`);
 	const libraryDirs = [...new Set(elves.map(file => `-l${dirname(file)}`))];
 	const shlibs = (await Bun.$`dpkg-shlibdeps -O ${libraryDirs} ${elves.map(file => `-e${file}`)}`.cwd(work).text())
-		.split('\n').find(line => line.startsWith('shlibs:Depends='))?.slice('shlibs:Depends='.length) ?? fail('dpkg-shlibdeps printed no shlibs:Depends');
+		.split('\n').find(line => line.startsWith('shlibs:Depends='))?.slice('shlibs:Depends='.length);
+	// A throw, not fail(): process.exit would skip the finally that removes the copy of the folder.
+	if (shlibs === undefined) {
+		throw new Error('deb: dpkg-shlibdeps printed no shlibs:Depends');
+	}
 	// calculate-deps.ts: libgcc-s1 comes with libc6.
 	const depends = [...new Set([...shlibs.split(', ').filter(dependency => !dependency.startsWith('libgcc-s1')), ...unlinked])].sort();
 

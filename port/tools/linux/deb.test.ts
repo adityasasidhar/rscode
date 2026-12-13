@@ -46,7 +46,8 @@ function realTrue() {
 
 const stable = { version: '1.150.0', release: 1, quality: 'stable', applicationName: 'rscode', nameLong: 'RSCode', nameShort: 'RSCode', linuxDesktopName: 'com.rokartur.rscode', linuxIconName: 'rscode', urlProtocol: 'rscode' };
 
-function build(product: Record<string, unknown> | null = stable) {
+// `umask` runs the script under that umask, as a hardened shell or CI image may set it.
+function build(product: Record<string, unknown> | null = stable, umask?: string) {
 	const dir = mkdtempSync(join(tmpdir(), 'deb-test-'));
 	dirs.push(dir);
 	const src = join(dir, 'vscode');
@@ -54,7 +55,8 @@ function build(product: Record<string, unknown> | null = stable) {
 	fakeVscodeSrc(src);
 	fakeFolder(folder, product);
 	const deb = join(dir, 'out.deb');
-	const result = Bun.spawnSync([join(import.meta.dir, 'deb'), folder, deb], { env: { ...process.env, VSCODE_SRC: src } });
+	const command = [join(import.meta.dir, 'deb'), folder, deb];
+	const result = Bun.spawnSync(umask ? ['sh', '-c', `umask ${umask} && exec "$@"`, 'sh', ...command] : command, { env: { ...process.env, VSCODE_SRC: src } });
 	const extracted = join(dir, 'extracted');
 	if (result.exitCode === 0) {
 		Bun.spawnSync(['dpkg-deb', '-R', deb, extracted]);
@@ -147,4 +149,14 @@ test.skipIf(skip)('a folder without resources/app/product.json fails', () => {
 	const { code, stderr } = build(null);
 	expect(code).not.toBe(0);
 	expect(stderr).toContain('product.json');
+});
+
+test.skipIf(skip)('a umask of 077 still gives directories 0755', () => {
+	const { code, stderr, listing, mode } = build(stable, '077');
+	expect(stderr).not.toContain('bad permissions');
+	expect(code).toBe(0);
+	expect(mode('DEBIAN')).toBe(0o755);
+	for (const line of listing.trim().split('\n').filter(line => line.startsWith('d'))) {
+		expect(line.split(/\s+/)[0]).toBe('drwxr-xr-x');
+	}
 });
