@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, expect, setDefaultTimeout, test } from 'bun:test';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -6,6 +6,8 @@ import { dirname, join } from 'node:path';
 // port/tools/linux/deb runs dpkg-deb and dpkg-shlibdeps (dpkg-dev), which macOS lacks.
 const skip = !Bun.which('dpkg-deb') || !Bun.which('dpkg-shlibdeps');
 const debArch = process.arch === 'arm64' ? 'arm64' : 'amd64';
+// The first package on a cold ubuntu-24.04 runner took over bun's 5 s default.
+setDefaultTimeout(30_000);
 
 const dirs: string[] = [];
 afterEach(() => {
